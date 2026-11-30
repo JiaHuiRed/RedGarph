@@ -1,5 +1,5 @@
 #author Red
-#261107 Red&小宋 RedGarph V0.2.0 — 图片查看器入口
+#261201 Red&小宋 RedGarph V0.3.0 — 图片查看器入口
 
 import os
 import sys

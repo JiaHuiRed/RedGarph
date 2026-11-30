@@ -3,7 +3,7 @@
 > **macOS 风格本地图片查看器。** 缩放/旋转/裁剪/GIF 动图播放/EXIF 信息面板。
 > _A macOS-style local image viewer with zoom, rotate, crop, GIF playback, and EXIF info panel._
 
-[![版本](https://badgen.net/badge/版本/0.2.0/blue)](CHANGELOG.md)
+[![版本](https://badgen.net/badge/版本/0.3.0/blue)](CHANGELOG.md)
 [![平台](https://badgen.net/badge/平台/Windows/lightgrey)]()
 [![Tech](https://badgen.net/badge/Tech/PyQt6/orange)]()
 
@@ -24,6 +24,11 @@
 - **信息浮层** — I 键显示/隐藏图片信息（文件名、分辨率、大小、页码）
 - **三主题** — 夜间/日间/深蓝，菜单切换
 - **拖拽打开** — 拖拽图片或文件夹到窗口
+- **缩略图浏览** — 底部缩略图栏快速切换同目录图片，Ctrl+T 显示/隐藏
+- **透明背景** — 在菜单的“图片背景”中切换棋盘格、深浅色或自定义颜色，方便检查透明素材
+- **侧栏工具** — 在右侧直接点击裁剪、保存、旋转、缩放、复制和背景等常用操作
+- **直接打开图片** — 菜单或侧栏选择单张图片，并继续浏览同目录素材
+- **像素清晰模式** — 切换平滑或清晰像素显示，查看实际缩放比例；长边超过 3840 像素的静态图可先点“原始大小”加载原图后检查像素
 - **macOS 风格** — 无框窗口 + 交通灯标题栏（含版本号）+ 边缘拖拽缩放
 
 ---
@@ -62,6 +67,8 @@ python main.py "C:\图片\photo.jpg"
 | `Del` | 删除到回收站 |
 | `Ctrl+Shift+E` | 在资源管理器中显示 |
 | `Ctrl+O` | 打开文件夹 |
+| `Ctrl+Shift+O` | 打开图片 |
+| `Ctrl+T` | 显示 / 隐藏缩略图栏 |
 | `Ctrl+Q` | 退出 |
 
 ---

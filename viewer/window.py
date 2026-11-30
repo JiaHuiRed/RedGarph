@@ -15,14 +15,14 @@ from PIL import Image as PILImage
 from PyQt6.QtCore import Qt, QPoint, QRect, pyqtSignal, QEvent, QTimer
 
 from PyQt6.QtGui import (
-    QAction, QMouseEvent, QDragEnterEvent, QDropEvent, QPainter, QColor,
+    QAction, QActionGroup, QMouseEvent, QDragEnterEvent, QDropEvent, QPainter, QColor,
     QCursor, QRegion,
 )
 
 from PyQt6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QPushButton, QLabel, QFileDialog, QMenu, QApplication,
-    QMessageBox, QSplitter, QInputDialog,
+    QMessageBox, QSplitter, QInputDialog, QColorDialog, QScrollArea,
 )
 
 from .title_bar import TitleBar, TITLEBAR_HEIGHT
@@ -36,6 +36,8 @@ from .info_bar import InfoBar
 from .file_list import FileList
 from .slideshow import Slideshow
 from .exif_panel import ExifPanel
+from .thumbnail_strip import ThumbnailStrip
+from .tool_panel import ToolPanel
 
 RESIZE_MARGIN = 6
 
@@ -188,6 +190,8 @@ class MainWindow(QMainWindow):
 
         self.image_panel = ImagePanel()
 
+        self.thumbnail_strip = ThumbnailStrip()
+
         self.info_bar = InfoBar()
 
         self.exif_panel = ExifPanel()
@@ -271,10 +275,15 @@ class MainWindow(QMainWindow):
 
         # 文件
 
-        act_open = QAction("打开文件夹...", self)
-        act_open.triggered.connect(self._open_folder)
-        self._register_shortcut(act_open, "Ctrl+O")
-        menu.addAction(act_open)
+        self._act_open_image = QAction("打开图片", self)
+        self._act_open_image.triggered.connect(self._open_image)
+        self._register_shortcut(self._act_open_image, "Ctrl+Shift+O")
+        menu.addAction(self._act_open_image)
+
+        self._act_open_folder = QAction("打开文件夹", self)
+        self._act_open_folder.triggered.connect(self._open_folder)
+        self._register_shortcut(self._act_open_folder, "Ctrl+O")
+        menu.addAction(self._act_open_folder)
 
         menu.addSeparator()
 
@@ -345,6 +354,39 @@ class MainWindow(QMainWindow):
         self._act_info.triggered.connect(self._toggle_info)
         self._register_shortcut(self._act_info, "I")
         menu.addAction(self._act_info)
+
+        self._act_thumbnails = QAction("显示缩略图", self)
+        self._act_thumbnails.setCheckable(True)
+        self._act_thumbnails.setChecked(True)
+        self._act_thumbnails.toggled.connect(self.thumbnail_strip.setVisible)
+        self._register_shortcut(self._act_thumbnails, "Ctrl+T")
+        menu.addAction(self._act_thumbnails)
+
+        self._act_pixel_mode = QAction("像素清晰", self)
+        self._act_pixel_mode.setCheckable(True)
+        self._act_pixel_mode.toggled.connect(self.image_panel.set_pixel_mode)
+        menu.addAction(self._act_pixel_mode)
+
+        background_menu = menu.addMenu("图片背景")
+        self._background_menu = background_menu
+        self._background_actions = {}
+        background_group = QActionGroup(self)
+        background_group.setExclusive(True)
+        for mode, label in (("theme", "跟随主题"), ("checker", "棋盘格"),
+                            ("dark", "深色"), ("light", "浅色")):
+            action = QAction(label, self)
+            action.setCheckable(True)
+            action.setChecked(mode == "theme")
+            action.triggered.connect(lambda checked, value=mode: self._set_background(value))
+            background_group.addAction(action)
+            background_menu.addAction(action)
+            self._background_actions[mode] = action
+        custom_action = QAction("自定义颜色...", self)
+        custom_action.setCheckable(True)
+        custom_action.triggered.connect(self._choose_background_color)
+        background_group.addAction(custom_action)
+        background_menu.addAction(custom_action)
+        self._background_actions["custom"] = custom_action
 
         menu.addSeparator()
 
@@ -447,13 +489,34 @@ class MainWindow(QMainWindow):
 
         image_layout.addWidget(self.image_panel, 1)
 
+        image_layout.addWidget(self.thumbnail_strip)
+
         # 信息栏覆盖在图片区域底部
 
         self.info_bar.setParent(self.image_panel)
 
         splitter.addWidget(image_area)
 
-        splitter.addWidget(self.exif_panel)
+        sidebar_scroll = QScrollArea()
+        sidebar_scroll.setObjectName("sidebarScroll")
+        sidebar_scroll.setWidgetResizable(True)
+        sidebar_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        sidebar_scroll.setMinimumWidth(230)
+        sidebar = QWidget()
+        sidebar.setObjectName("sidebar")
+        sidebar_layout = QVBoxLayout(sidebar)
+        sidebar_layout.setContentsMargins(0, 0, 0, 0)
+        sidebar_layout.setSpacing(0)
+        self.exif_panel.setMaximumHeight(260)
+        sidebar_layout.addWidget(self.exif_panel)
+        self.tool_panel = ToolPanel(
+            self._background_menu, self._act_thumbnails, self._act_pixel_mode,
+            self._act_open_image, self._act_open_folder,
+        )
+        sidebar_layout.addWidget(self.tool_panel)
+        sidebar_layout.addStretch(1)
+        sidebar_scroll.setWidget(sidebar)
+        splitter.addWidget(sidebar_scroll)
 
         splitter.setSizes([
 
@@ -480,7 +543,10 @@ class MainWindow(QMainWindow):
         """连接组件信号"""
 
         self.file_list.currentChanged.connect(self._on_index_changed)
+        self.file_list.filesChanged.connect(self._refresh_thumbnails)
         self.file_list.directoryLoadFinished.connect(self._on_directory_load_finished)
+
+        self.thumbnail_strip.imageSelected.connect(self._select_thumbnail)
 
         self.slideshow.nextRequested.connect(self._slideshow_next)
 
@@ -490,10 +556,23 @@ class MainWindow(QMainWindow):
 
         self.image_panel.cropCancelled.connect(lambda: self._act_crop.setChecked(False))
 
-        self.image_panel.toggleCropRequested.connect(self._toggle_crop)
-
-        self.image_panel.saveRequested.connect(self._save_image)
         self.image_panel.imageLoadFinished.connect(self._on_image_load_finished)
+        self.image_panel.dirtyChanged.connect(self._refresh_tool_state)
+        self.image_panel.cropModeChanged.connect(self._on_crop_mode_changed)
+
+        tools = self.tool_panel
+        tools.cropRequested.connect(self._toggle_crop)
+        tools.applyCropRequested.connect(self.image_panel.apply_crop)
+        tools.cancelCropRequested.connect(self.image_panel.cancel_crop)
+        tools.saveRequested.connect(self._save_image)
+        tools.saveAsRequested.connect(self._save_image_as)
+        tools.copyRequested.connect(self._copy_to_clipboard)
+        tools.rotateLeftRequested.connect(self.image_panel.rotate_left)
+        tools.rotateRightRequested.connect(self.image_panel.rotate_right)
+        tools.fitRequested.connect(self.image_panel.fit_to_window)
+        tools.actualSizeRequested.connect(self.image_panel.actual_size)
+        tools.zoomInRequested.connect(self.image_panel.zoom_in)
+        tools.zoomOutRequested.connect(self.image_panel.zoom_out)
 
     def _info_extra(self) -> str:
         """信息栏前缀：动图标识 + 幻灯片间隔"""
@@ -530,6 +609,16 @@ class MainWindow(QMainWindow):
         if reply == QMessageBox.StandardButton.Save:
             return self._save_image()
         return reply == QMessageBox.StandardButton.Discard
+
+    def _open_image(self):
+        """选择单张图片，随后仍可浏览其所在文件夹。"""
+        patterns = " ".join(f"*{ext}" for ext in sorted(IMAGE_EXTENSIONS))
+        start = str(self.file_list.directory or "")
+        path, _ = QFileDialog.getOpenFileName(
+            self, "打开图片", start, f"图片 ({patterns});;所有文件 (*)"
+        )
+        if path:
+            self.load_path(path)
 
     def _open_folder(self):
 
@@ -603,6 +692,7 @@ class MainWindow(QMainWindow):
             self.exif_panel.clear_exif()
             self._exif_generation += 1
             self._loaded_index = -1
+        self._refresh_tool_state()
 
     def _load_current(self):
         """异步加载当前索引的图片"""
@@ -615,11 +705,13 @@ class MainWindow(QMainWindow):
         self.info_bar.show_info(None, extra="加载中...")
         self.exif_panel.clear_exif()
         self.image_panel.load_image_async(str(path))
+        self._refresh_tool_state()
 
     def _on_image_load_finished(self, path_str: str, success: bool):
         path = Path(path_str)
         if self._current_path != path or self.file_list.current != path:
             return
+        self._refresh_tool_state()
         if not success:
             self.info_bar.show_info(None, extra="无法加载图片")
             self.exif_panel.clear_exif()
@@ -662,8 +754,29 @@ class MainWindow(QMainWindow):
                 self._reverting_navigation = True
                 self.file_list.go_to(self._loaded_index)
                 self._reverting_navigation = False
+            self.thumbnail_strip.set_current(self.file_list.index)
             return
         self._update_ui()
+        self.thumbnail_strip.set_current(self.file_list.index)
+
+    def _refresh_thumbnails(self):
+        self.thumbnail_strip.set_files(self.file_list.files, self.file_list.index)
+
+    def _select_thumbnail(self, index: int):
+        self._stop_slideshow()
+        self.file_list.go_to(index)
+        self.thumbnail_strip.set_current(self.file_list.index)
+
+    def _set_background(self, mode: str, color: QColor | None = None):
+        self.image_panel.set_background(mode, color)
+        self._background_actions[mode].setChecked(True)
+
+    def _choose_background_color(self):
+        color = QColorDialog.getColor(self.image_panel._background_color, self, "选择图片背景")
+        if color.isValid():
+            self._set_background("custom", color)
+        else:
+            self._background_actions[self.image_panel._background_mode].setChecked(True)
 
     # ── 幻灯片 ──
 
@@ -719,15 +832,22 @@ class MainWindow(QMainWindow):
 
         if self.image_panel.is_crop_mode:
 
-            self.image_panel.exit_crop_mode(apply=False)
-
-            self._act_crop.setChecked(False)
+            self.image_panel.cancel_crop()
 
         else:
 
             self.image_panel.enter_crop_mode()
+        self._on_crop_mode_changed(self.image_panel.is_crop_mode)
 
-            self._act_crop.setChecked(True)
+    def _on_crop_mode_changed(self, enabled):
+        self._act_crop.setChecked(enabled)
+        self._refresh_tool_state()
+
+    def _refresh_tool_state(self, *_):
+        self.tool_panel.update_state(
+            self.image_panel.has_image, self.image_panel.is_dirty,
+            self.image_panel.is_crop_mode,
+        )
 
     # ── 信息栏 ──
 
@@ -878,6 +998,8 @@ class MainWindow(QMainWindow):
             return False
 
         self.image_panel.invalidate_cache(str(self._current_path))
+        self.thumbnail_strip.thumbnail_model.invalidate(self._current_path)
+        self.thumbnail_strip.set_current(self.file_list.index)
         self._load_current()
         return True
 
@@ -922,6 +1044,8 @@ class MainWindow(QMainWindow):
         else:
             self.image_panel.invalidate_cache(path)
             if same_path:
+                self.thumbnail_strip.thumbnail_model.invalidate(path)
+                self.thumbnail_strip.set_current(self.file_list.index)
                 self._load_current()
 
     # ── 剪贴板 ──

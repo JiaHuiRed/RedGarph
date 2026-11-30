@@ -12,7 +12,7 @@ from PyQt6.QtGui import (
 )
 from PyQt6.QtWidgets import (
     QGraphicsView, QGraphicsScene, QGraphicsPixmapItem,
-    QLabel, QWidget, QApplication, QHBoxLayout, QPushButton, QFrame,
+    QLabel, QWidget, QApplication, QFrame,
 )
 from collections import OrderedDict
 
@@ -248,8 +248,7 @@ class ImagePanel(QGraphicsView):
 
     cropConfirmed = pyqtSignal()
     cropCancelled = pyqtSignal()
-    toggleCropRequested = pyqtSignal()
-    saveRequested = pyqtSignal()
+    cropModeChanged = pyqtSignal(bool)
     imageLoadFinished = pyqtSignal(str, bool)
     dirtyChanged = pyqtSignal(bool)
 
@@ -264,6 +263,14 @@ class ImagePanel(QGraphicsView):
         self.setScene(self._scene)
         self._item = QGraphicsPixmapItem()
         self._scene.addItem(self._item)
+        self._background_mode = "theme"
+        self._background_color = QColor("#808080")
+        self._checker_tile = QPixmap(32, 32)
+        self._checker_tile.fill(QColor("#d5d7da"))
+        checker_painter = QPainter(self._checker_tile)
+        checker_painter.fillRect(16, 0, 16, 16, QColor("#aeb3b9"))
+        checker_painter.fillRect(0, 16, 16, 16, QColor("#aeb3b9"))
+        checker_painter.end()
 
         # ── 状态 ──
         self._source = QPixmap()   # 原始未旋转的图片
@@ -289,6 +296,7 @@ class ImagePanel(QGraphicsView):
 
         # ── 渲染设置 ──
         self.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        self._item.setTransformationMode(Qt.TransformationMode.SmoothTransformation)
         self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
         self.setTransformationAnchor(
             QGraphicsView.ViewportAnchor.AnchorUnderMouse
@@ -316,62 +324,6 @@ class ImagePanel(QGraphicsView):
         self._zoom_label.setContentsMargins(9, 5, 9, 5)
         self._zoom_label.setVisible(False)
 
-        # ── 底部工具栏（裁剪 / 保存） ──
-        self._bottom_toolbar = QWidget(self)
-        self._bottom_toolbar.setObjectName("bottomToolbar")
-        self._bottom_toolbar.setStyleSheet(
-            "QWidget#bottomToolbar { background: rgba(27,30,35,0.94); "
-            "border: 1px solid rgba(255,255,255,0.12); border-radius: 10px; }"
-        )
-        tb_layout = QHBoxLayout(self._bottom_toolbar)
-        tb_layout.setContentsMargins(6, 6, 6, 6)
-        tb_layout.setSpacing(6)
-
-        style_btn = (
-            "QPushButton { color: #D7DEE8; background: rgba(255,255,255,0.08); "
-            "border: 1px solid rgba(255,255,255,0.13); border-radius: 7px; "
-            "padding: 4px 12px; min-height: 24px; font: 12px; }"
-            "QPushButton:hover { color: #FFFFFF; background: rgba(255,255,255,0.16); "
-            "border-color: rgba(255,255,255,0.22); }"
-            "QPushButton:pressed { background: rgba(255,255,255,0.10); }"
-            "QPushButton:disabled { color: #6F7782; background: rgba(255,255,255,0.035); "
-            "border-color: rgba(255,255,255,0.06); }"
-        )
-
-        self._btn_toggle_crop = QPushButton("裁剪")
-        self._btn_toggle_crop.setObjectName("btnToggleCrop")
-        self._btn_toggle_crop.setCheckable(True)
-        self._btn_toggle_crop.setCursor(Qt.CursorShape.ArrowCursor)
-        self._btn_toggle_crop.setToolTip("进入裁剪模式")
-        self._btn_toggle_crop.setStyleSheet(
-            style_btn +
-            "QPushButton:checked { color: #4FC3F7; background: rgba(79,195,247,0.15); "
-            "border-color: #4FC3F7; }"
-        )
-        self._btn_toggle_crop.toggled.connect(self._on_toggle_crop)
-
-        self._btn_save = QPushButton("保存")
-        self._btn_save.setObjectName("btnSave")
-        self._btn_save.setCursor(Qt.CursorShape.ArrowCursor)
-        self._btn_save.setToolTip("保存当前编辑")
-        self._btn_save.setEnabled(False)
-        self._btn_save.setStyleSheet(
-            style_btn +
-            "QPushButton#btnSave { color: #D9F0FF; background: rgba(74,158,255,0.22); "
-            "border-color: rgba(74,158,255,0.42); }"
-            "QPushButton#btnSave:hover { background: rgba(74,158,255,0.34); "
-            "border-color: rgba(74,158,255,0.60); }"
-            "QPushButton#btnSave:disabled { color: #6F7782; background: rgba(255,255,255,0.035); "
-            "border-color: rgba(255,255,255,0.06); }"
-        )
-        self._btn_save.clicked.connect(self._emit_save)
-        self.dirtyChanged.connect(self._btn_save.setEnabled)
-
-        tb_layout.addWidget(self._btn_toggle_crop)
-        tb_layout.addWidget(self._btn_save)
-        self._bottom_toolbar.adjustSize()
-        self._bottom_toolbar.hide()
-
         # ── 裁剪模式 ──
         self._crop_mode = False
         self._crop_overlay = _CropOverlay(self.viewport())
@@ -389,45 +341,29 @@ class ImagePanel(QGraphicsView):
         self._crop_hint.adjustSize()
         self._crop_hint.hide()
 
-        # ── 裁剪操作按钮 ──
-        self._crop_btn_bar = QWidget(self)
-        self._crop_btn_bar.setObjectName("cropBtnBar")
-        self._crop_btn_bar.setStyleSheet(
-            "QWidget#cropBtnBar { background: rgba(0,0,0,0.65); "
-            "border-radius: 6px; }"
-        )
-        self._crop_btn_bar.setFixedHeight(44)
-        bar_layout = QHBoxLayout(self._crop_btn_bar)
-        bar_layout.setContentsMargins(12, 6, 12, 6)
-        bar_layout.setSpacing(10)
+    def set_background(self, mode: str, color: QColor | None = None):
+        """只改变查看背景，不改变图片或保存内容。"""
+        if mode not in {"theme", "checker", "dark", "light", "custom"}:
+            raise ValueError(f"Unknown background mode: {mode}")
+        self._background_mode = mode
+        if color is not None and color.isValid():
+            self._background_color = QColor(color)
+        self.viewport().update()
 
-        self._btn_crop_apply = QPushButton("确认裁剪")
-        self._btn_crop_apply.setObjectName("cropApplyBtn")
-        self._btn_crop_apply.setCursor(Qt.CursorShape.ArrowCursor)
-        self._btn_crop_apply.setStyleSheet(
-            "QPushButton { color: #fff; background: #1976D2; "
-            "border: none; border-radius: 4px; padding: 4px 16px; "
-            "font: 13px; min-width: 80px; }"
-            "QPushButton:hover { background: #2196F3; }"
-            "QPushButton:pressed { background: #1565C0; }"
-        )
-        self._btn_crop_apply.clicked.connect(self.apply_crop)
-
-        self._btn_crop_cancel = QPushButton("取消")
-        self._btn_crop_cancel.setObjectName("cropCancelBtn")
-        self._btn_crop_cancel.setCursor(Qt.CursorShape.ArrowCursor)
-        self._btn_crop_cancel.setStyleSheet(
-            "QPushButton { color: #ccc; background: rgba(255,255,255,0.08); "
-            "border: none; border-radius: 4px; padding: 4px 16px; "
-            "font: 13px; min-width: 80px; }"
-            "QPushButton:hover { color: #fff; background: rgba(255,255,255,0.15); }"
-            "QPushButton:pressed { background: rgba(255,255,255,0.05); }"
-        )
-        self._btn_crop_cancel.clicked.connect(self.cancel_crop)
-
-        bar_layout.addWidget(self._btn_crop_apply)
-        bar_layout.addWidget(self._btn_crop_cancel)
-        self._crop_btn_bar.hide()
+    def drawBackground(self, painter, rect):
+        if self._background_mode == "theme":
+            super().drawBackground(painter, rect)
+            return
+        painter.save()
+        painter.resetTransform()
+        area = self.viewport().rect()
+        if self._background_mode == "checker":
+            painter.drawTiledPixmap(area, self._checker_tile)
+        else:
+            color = {"dark": QColor("#25282d"), "light": QColor("#f5f5f5"),
+                     "custom": self._background_color}[self._background_mode]
+            painter.fillRect(area, color)
+        painter.restore()
 
     # ── 图片加载 ──
 
@@ -498,7 +434,6 @@ class ImagePanel(QGraphicsView):
         self._item.setPixmap(QPixmap())
         self._scene.setSceneRect(QRectF())
         self._zoom_label.setVisible(False)
-        self._bottom_toolbar.hide()
 
     def _apply_loaded_pixmap(
         self,
@@ -686,6 +621,23 @@ class ImagePanel(QGraphicsView):
 
     # ── 缩放 ──
 
+    def set_pixel_mode(self, enabled: bool):
+        """切换缩放采样方式，仅影响屏幕显示。"""
+        self._item.setTransformationMode(
+            Qt.TransformationMode.FastTransformation if enabled
+            else Qt.TransformationMode.SmoothTransformation
+        )
+        self.viewport().update()
+
+    def _effective_zoom(self) -> float:
+        """显示变换相对于原图的比例（大图可能先被缩小解码）。"""
+        scale = self.transform().m11()
+        if self._image_size and not self._source.isNull():
+            original = max(self._image_size)
+            if original > 0:
+                scale *= max(self._source.width(), self._source.height()) / original
+        return scale
+
     def fit_to_window(self):
         """适应窗口大小"""
         if self._source.isNull():
@@ -715,7 +667,7 @@ class ImagePanel(QGraphicsView):
         if self._source.isNull():
             return
         if self._zoom is None:
-            self._zoom = 1.0
+            self._zoom = self.transform().m11() or 1.0
         self._zoom = min(ZOOM_MAX, self._zoom * ZOOM_FACTOR)
         self._refresh()
 
@@ -724,7 +676,7 @@ class ImagePanel(QGraphicsView):
         if self._source.isNull():
             return
         if self._zoom is None:
-            self._zoom = 1.0
+            self._zoom = self.transform().m11() or 1.0
         self._zoom = max(ZOOM_MIN, self._zoom / ZOOM_FACTOR)
         self._refresh()
 
@@ -813,38 +765,21 @@ class ImagePanel(QGraphicsView):
         self.setResizeAnchor(old_rx)
 
         self._update_zoom_label()
-        self._bottom_toolbar.show()
 
     def _update_zoom_label(self):
         """更新右下角缩放比例指示器 + 工具栏定位"""
         if self._source.isNull():
             self._zoom_label.setVisible(False)
-            self._bottom_toolbar.hide()
             return
+        pct = self._effective_zoom() * 100
+        text = f"{pct:.1f}%" if pct < 10 else f"{pct:.0f}%"
         if self._zoom is None:
-            text = "适应窗口"
-        else:
-            pct = int(self._zoom * 100)
-            text = f"{pct}%"
+            text = f"适应窗口 · {text}"
         self._zoom_label.setText(text)
         self._zoom_label.setVisible(True)
         self._zoom_label.adjustSize()
-        # 定位缩放标签到右下角
-        margins = self._zoom_label.contentsMargins()
-        lw = self._zoom_label.width() + margins.left() + margins.right() + 10
-        lh = self._zoom_label.height() + margins.top() + margins.bottom() + 6
-        self._bottom_toolbar.adjustSize()
-        tw = self._bottom_toolbar.width()
-        th = self._bottom_toolbar.height()
-        group_w = tw + 8 + lw
-        group_x = max(8, (self.width() - group_w) // 2)
-        zy = max(8, self.height() - lh - 16)
-        self._zoom_label.move(group_x + tw + 8, zy)
-        # 工具栏与缩放标签作为一组居中显示
-        self._bottom_toolbar.move(
-            group_x,
-            zy + (lh - th) // 2,
-        )
+        self._zoom_label.move(max(8, self.width() - self._zoom_label.width() - 20),
+                              max(8, self.height() - self._zoom_label.height() - 16))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -864,9 +799,6 @@ class ImagePanel(QGraphicsView):
             if self._crop_hint.isVisible():
                 cx = (self.width() - self._crop_hint.width()) // 2
                 self._crop_hint.move(cx, 20)
-            if self._crop_btn_bar.isVisible():
-                bx = (self.width() - self._crop_btn_bar.width()) // 2
-                self._crop_btn_bar.move(bx, self.height() - self._crop_btn_bar.height() - 20)
 
     # ── 鼠标滚轮缩放 ──
 
@@ -922,33 +854,21 @@ class ImagePanel(QGraphicsView):
         self._crop_overlay.setGeometry(self.viewport().rect())
         self._crop_overlay.show()
         self._crop_overlay.raise_()
-        # 同步工具栏按钮
-        self._btn_toggle_crop.blockSignals(True)
-        self._btn_toggle_crop.setChecked(True)
-        self._btn_toggle_crop.blockSignals(False)
+        self.cropModeChanged.emit(True)
         # 提示居中显示
         self._crop_hint.adjustSize()
         cx = (self.width() - self._crop_hint.width()) // 2
         self._crop_hint.move(cx, 20)
         self._crop_hint.show()
-        # 按钮栏居中显示
-        self._crop_btn_bar.adjustSize()
-        bx = (self.width() - self._crop_btn_bar.width()) // 2
-        self._crop_btn_bar.move(bx, self.height() - self._crop_btn_bar.height() - 20)
-        self._crop_btn_bar.show()
 
     def exit_crop_mode(self, apply: bool = False):
         """退出裁剪模式"""
         self._crop_mode = False
         self.setCursor(Qt.CursorShape.ArrowCursor)
         self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
-        # 同步工具栏按钮
-        self._btn_toggle_crop.blockSignals(True)
-        self._btn_toggle_crop.setChecked(False)
-        self._btn_toggle_crop.blockSignals(False)
         self._crop_overlay.hide()
         self._crop_hint.hide()
-        self._crop_btn_bar.hide()
+        self.cropModeChanged.emit(False)
         if apply and not self._source.isNull():
             rect = self._crop_overlay.selection_rect()
             if rect.width() > 4 and rect.height() > 4:
@@ -1048,14 +968,6 @@ class ImagePanel(QGraphicsView):
         self._full_path = None
         self._zoom = None
         self._refresh()
-
-    # ── 底部工具栏事件 ──
-
-    def _on_toggle_crop(self, checked):
-        self.toggleCropRequested.emit()
-
-    def _emit_save(self):
-        self.saveRequested.emit()
 
     # ── 裁剪模式鼠标事件 ──
     # 由 _CropOverlay 覆盖层全权处理，ImagePanel 不再拦截

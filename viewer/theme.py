@@ -31,6 +31,19 @@ def apply_theme(name: str):
 
 _NIGHT_QSS = """
 QMainWindow, QWidget { background-color: #181a1d; color: #e6eaf0; }
+#thumbnailStrip { background: #1b1e22; border: 0; border-top: 1px solid #343942; outline: 0; }
+#thumbnailStrip::item { border: 1px solid transparent; border-radius: 7px; padding: 3px; }
+#thumbnailStrip::item:hover { background: #2b333d; }
+#thumbnailStrip::item:selected { background: #243f61; border-color: #5b9dff; color: #ffffff; }
+#sidebarScroll { border: 0; border-left: 1px solid #343942; background: #1b1e22; }
+#sidebar, #toolPanel { background: #1b1e22; }
+#toolTitle { color: #f0f3f7; font-size: 15px; font-weight: 600; border-left: 3px solid #5b9dff; padding-left: 9px; }
+#toolSection { color: #9da7b6; font-size: 12px; font-weight: 600; padding-top: 2px; }
+#toolPanel QPushButton, #toolPanel QToolButton { min-height: 28px; border: 1px solid #39424e; border-radius: 6px; background: #252a32; color: #e8edf4; padding: 3px 5px; }
+#toolPanel QPushButton:hover, #toolPanel QToolButton:hover { background: #303c4b; border-color: #5b9dff; }
+#toolPanel QPushButton:checked, #toolPanel QToolButton:checked { background: #243f61; border-color: #5b9dff; color: #ffffff; }
+#toolPanel QPushButton:disabled { background: #20242a; color: #626d7b; border-color: #303740; }
+#toolPanel QToolButton::menu-indicator { width: 0; }
 #ImageArea, #imagePanel { background-color: #111316; }
 #imageViewport { background-color: #111316; }
 
@@ -119,6 +132,19 @@ QMessageBox QPushButton:hover { background-color: #4a9eff; border-color: #4a9eff
 
 _DAY_QSS = """
 QMainWindow, QWidget { background-color: #f5f5f5; color: #333; }
+#thumbnailStrip { background: #f6f8fb; border: 0; border-top: 1px solid #d9e0ea; outline: 0; }
+#thumbnailStrip::item { border: 1px solid transparent; border-radius: 7px; padding: 3px; }
+#thumbnailStrip::item:hover { background: #f1f6fd; }
+#thumbnailStrip::item:selected { background: #e8f1ff; border-color: #3b82f6; color: #165dcc; }
+#sidebarScroll { border: 0; border-left: 1px solid #d9e0ea; background: #f6f8fb; }
+#sidebar, #toolPanel { background: #f6f8fb; }
+#toolTitle { color: #1f2937; font-size: 15px; font-weight: 600; border-left: 3px solid #3b82f6; padding-left: 9px; }
+#toolSection { color: #657285; font-size: 12px; font-weight: 600; padding-top: 2px; }
+#toolPanel QPushButton, #toolPanel QToolButton { min-height: 28px; border: 1px solid #d1dbe7; border-radius: 6px; background: #ffffff; color: #263241; padding: 3px 5px; }
+#toolPanel QPushButton:hover, #toolPanel QToolButton:hover { background: #edf5ff; border-color: #3b82f6; }
+#toolPanel QPushButton:checked, #toolPanel QToolButton:checked { background: #e8f1ff; border-color: #3b82f6; color: #165dcc; }
+#toolPanel QPushButton:disabled { background: #f0f2f5; color: #a1aab6; border-color: #e1e6ee; }
+#toolPanel QToolButton::menu-indicator { width: 0; }
 #ImageArea, #imagePanel { background-color: #edf0f4; }
 #imageViewport { background-color: #edf0f4; }
 
@@ -189,6 +215,19 @@ QMessageBox QPushButton:hover { background-color: #0078d4; color: #fff; border-c
 
 _DEEPBLUE_QSS = """
 QMainWindow, QWidget { background-color: #0d1b2a; color: #c8d6e5; }
+#thumbnailStrip { background: #0a1628; border: 0; border-top: 1px solid #1a3552; outline: 0; }
+#thumbnailStrip::item { border: 1px solid transparent; border-radius: 7px; padding: 3px; }
+#thumbnailStrip::item:hover { background: #153657; }
+#thumbnailStrip::item:selected { background: #16395c; border-color: #5dade2; color: #e6f1ff; }
+#sidebarScroll { border: 0; border-left: 1px solid #1a3552; background: #0a1628; }
+#sidebar, #toolPanel { background: #0a1628; }
+#toolTitle { color: #e6f1ff; font-size: 15px; font-weight: 600; border-left: 3px solid #5dade2; padding-left: 9px; }
+#toolSection { color: #91a4be; font-size: 12px; font-weight: 600; padding-top: 2px; }
+#toolPanel QPushButton, #toolPanel QToolButton { min-height: 28px; border: 1px solid #28537a; border-radius: 6px; background: #10233a; color: #c8d6e5; padding: 3px 5px; }
+#toolPanel QPushButton:hover, #toolPanel QToolButton:hover { background: #153657; border-color: #5dade2; }
+#toolPanel QPushButton:checked, #toolPanel QToolButton:checked { background: #16395c; border-color: #5dade2; color: #e6f1ff; }
+#toolPanel QPushButton:disabled { background: #0d1d31; color: #58718c; border-color: #1a3552; }
+#toolPanel QToolButton::menu-indicator { width: 0; }
 #ImageArea, #imagePanel { background-color: #091521; }
 #imageViewport { background-color: #091521; }
 
